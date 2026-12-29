@@ -1,0 +1,16 @@
+/* The lily scene at the end of Chapter 9. No text sits over it. */
+.lily{--stage:100vh;--linger:20vh;position:relative;height:calc(var(--stage) + var(--linger))}
+@supports (height:100svh){.lily{--stage:100svh;--linger:20svh}}
+/* on a phone held upright the flower's size follows the width, so a shorter stage only trims empty night */
+@media (orientation:portrait){.lily{--stage:84vh}@supports (height:100svh){.lily{--stage:84svh}}}
+.lily-stage{position:sticky;top:calc(50vh - var(--stage) / 2);height:var(--stage);overflow:hidden;contain:paint}
+@supports (height:100svh){.lily-stage{top:calc(50svh - var(--stage) / 2)}}
+.lily-view{position:absolute;inset:0;background:#030105;opacity:0;transform:scale(1.05);transition:opacity .9s ease,transform .9s ease}
+.lily-view.on{opacity:1;transform:none;transition:opacity .6s ease,transform 1.2s cubic-bezier(.2,.7,.2,1)}
+.lily-view canvas,.lily-view img{display:block;width:100%;height:100%}
+.lily-view canvas{touch-action:pan-y pinch-zoom;cursor:grab}
+.lily-view canvas:active{cursor:grabbing}
+.lily-view img{object-fit:contain}
+/* soften the edges so the scene melts into the page instead of starting on a line */
+.lily-view{-webkit-mask-image:linear-gradient(transparent,#000 14%,#000 88%,transparent);mask-image:linear-gradient(transparent,#000 14%,#000 88%,transparent)}
+.lily-view img{-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}

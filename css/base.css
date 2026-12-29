@@ -1,0 +1,75 @@
+/* Design tokens, shared type, placeholders, navigation. */
+@font-face{font-family:"Brico";src:url(../assets/fonts/bricolage.woff2) format("woff2");font-weight:200 800;font-stretch:75% 100%;font-display:swap}
+@font-face{font-family:"Serif";src:url(../assets/fonts/serif.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Serif";src:url(../assets/fonts/serif-italic.woff2) format("woff2");font-style:italic;font-display:swap}
+@font-face{font-family:"Hand";src:url(../assets/fonts/hand.woff2) format("woff2");font-weight:400 700;font-display:swap}
+:root{
+  --cobalt:#2547F9; --tang:#FB7136; --lime:#d9f84a; --lilac:#c7a6ff; --pink:#ff93c1;
+  --bone:#f4efe6; --ink:#16121f; --night:#2547F9; --gold:#eeb83d; --wine:#35091f;
+  --display:"Brico","Arial Narrow",system-ui,sans-serif;
+  --serif:"Serif",Georgia,serif;
+  --hand:"Hand","Bradley Hand",cursive;
+  --pad:clamp(20px,6vw,64px);
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{background:var(--ink);color:var(--bone);font:400 1.075rem/1.55 var(--display);overflow-x:hidden;-webkit-font-smoothing:antialiased}
+main{display:block;overflow:hidden;overflow:clip}
+h1,h2,h3{text-wrap:balance;line-height:.95;font-weight:800}
+p{text-wrap:pretty}
+ol,ul{list-style:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--lime);outline-offset:3px}
+.chapter,.interlude{position:relative;padding:88px var(--pad) 96px;isolation:isolate}
+.head h2{font-size:clamp(3.2rem,15vw,8.5rem);font-stretch:78%;letter-spacing:-.015em}
+.head .sub{margin-top:16px;font:italic 1.6rem/1.2 var(--serif);max-width:24ch}
+
+/* media + placeholders */
+.media{position:relative;margin:0;min-width:0}
+.media picture{display:contents}
+.media img{display:block;width:100%;height:auto}
+.zoom{display:block;width:100%;padding:0}
+.media figcaption{font-size:.9rem;padding-top:8px}
+.ph{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;width:100%;padding:14px;text-align:center;border:2px dashed currentColor;background:repeating-linear-gradient(135deg,rgba(127,127,127,.16) 0 12px,rgba(127,127,127,.07) 12px 24px);overflow:hidden}
+.ph-label{font-weight:700;font-size:.95rem;line-height:1.25}
+.ph-file{font-size:.7rem;opacity:.75;word-break:break-all;line-height:1.3}
+.round{width:100%;aspect-ratio:1;border-radius:50%;overflow:hidden}
+.round img,.round .zoom{height:100%;object-fit:cover}
+.round .ph{height:100%;border-radius:50%;padding:18px}
+.round .ph-file{display:none}
+
+.token{display:inline-block;max-width:100%;border:2px dashed currentColor;border-radius:8px;padding:.15em .4em;font:700 clamp(.8rem,3.9vw,1.15rem)/1.3 var(--display);letter-spacing:0;overflow-wrap:anywhere}
+.hint{margin-top:24px;font-size:.9rem;opacity:.75;text-align:center}
+
+/* navigation */
+#bar{position:fixed;z-index:30;top:calc(env(safe-area-inset-top,0px) + 8px);left:10px;right:10px;display:flex;gap:4px;pointer-events:none}
+/* a grey track with a fine shadow reads on light and dark chapters without blending every frame */
+#bar i{flex:1;height:3px;background:rgba(128,128,128,.5);border-radius:2px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.2)}
+#bar b{display:block;height:100%;background:#fff;transform:scaleX(0);transform-origin:left}
+#pill,#rollbtn{position:fixed;z-index:31;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);min-height:40px;padding:8px 16px;border-radius:99px;background:var(--ink);color:var(--bone);border:1px solid rgba(255,255,255,.3);font-size:.82rem;font-weight:700;white-space:pre}
+#pill{left:14px;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis}
+#rollbtn{right:14px}
+#menu{position:fixed;z-index:32;left:14px;bottom:calc(env(safe-area-inset-bottom,0px) + 62px);width:min(320px,calc(100% - 28px));max-height:70vh;overflow:auto;background:var(--ink);border:1px solid rgba(255,255,255,.3);border-radius:18px;padding:8px}
+#menu ol{counter-reset:m}
+#menu button{display:flex;gap:12px;width:100%;text-align:left;padding:10px 12px;border-radius:10px;color:var(--bone)}
+#menu button::before{counter-increment:m;content:counter(m);min-width:1.2em;color:var(--lime);font-weight:800}
+#menu button:hover{background:rgba(255,255,255,.1)}
+body.in-credits #bar,body.in-credits #pill{opacity:0;pointer-events:none}
+body.in-credits #menu{display:none}
+#rollbtn[hidden],#menu[hidden],#box[hidden]{display:none}
+
+#box{position:fixed;inset:0;z-index:50;background:rgba(8,6,12,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:calc(env(safe-area-inset-top,0px) + 16px) 12px calc(env(safe-area-inset-bottom,0px) + 16px)}
+#box .pan{display:flex;width:100%;min-height:0;overflow:auto;overscroll-behavior:contain}
+#box img{margin:auto;max-width:100%;max-height:calc(100vh - 130px);max-height:calc(100svh - 130px);object-fit:contain}
+#box.wide img{flex:none;max-width:none;max-height:none;width:max(100%,960px);height:auto}
+#box button{border:1px solid var(--bone);border-radius:99px;padding:8px 22px;color:var(--bone)}
+
+/* reveals: only hidden when motion is available */
+.anim [data-reveal]{opacity:0;translate:0 14px;transition:opacity .35s ease,translate .4s cubic-bezier(.2,.7,.2,1)}
+.anim [data-reveal].in{opacity:1;translate:0 0}
+.anim [data-read]{opacity:.16;transition:opacity .45s ease}
+.anim [data-read].lit{opacity:1}
+/* set by motion.js while a section is off screen */
+.idle,.idle *{animation-play-state:paused!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
