@@ -11,6 +11,11 @@
 .lily-view canvas{touch-action:pan-y pinch-zoom;cursor:grab}
 .lily-view canvas:active{cursor:grabbing}
 .lily-view img{object-fit:contain}
+/* tap targets over the seven open lilies: unseen, except as a ring for keyboard users */
+.lily-spots{position:absolute;inset:0;pointer-events:none}
+.lily-spots button{position:absolute;min-width:44px;min-height:44px;transform:translate(-50%,-50%);padding:0;border-radius:50%}
+.lily-spots button:focus-visible{outline:2px solid #fff}
+.lily-view:not(.on) .lily-spots{visibility:hidden}
 /* soften the edges so the scene melts into the page instead of starting on a line */
 .lily-view{-webkit-mask-image:linear-gradient(transparent,#000 14%,#000 88%,transparent);mask-image:linear-gradient(transparent,#000 14%,#000 88%,transparent)}
 .lily-view img{-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}

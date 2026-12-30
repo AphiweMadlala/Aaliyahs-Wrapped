@@ -63,6 +63,24 @@ body.in-credits #menu{display:none}
 #box .pan{display:flex;width:100%;min-height:0;overflow:auto;overscroll-behavior:contain}
 #box img{margin:auto;max-width:100%;max-height:calc(100vh - 130px);max-height:calc(100svh - 130px);object-fit:contain}
 #box.wide img{flex:none;max-width:none;max-height:none;width:max(100%,960px);height:auto}
+#box .next,#box .cap,#box .note{display:none}
+#box .bar{display:flex;gap:16px;justify-content:center}
+/* the lilies' memories: a light veil, so the flower goes on living behind one photo */
+#box.memories{background:rgba(10,3,14,.52);touch-action:pinch-zoom;overscroll-behavior:contain;cursor:pointer;animation:box-in .35s ease both}
+#box.memories .pan{justify-content:center;padding:6px 16px;overflow:visible}
+#box.memories img{border-radius:14px;max-width:min(100%,80vw);max-height:calc(100vh - 240px);max-height:calc(100svh - 240px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  box-shadow:0 10px 30px rgba(0,0,0,.4),0 0 28px rgba(255,122,190,.18);-webkit-user-select:none;user-select:none;
+  opacity:0;scale:.97;transition:opacity .4s ease,scale .5s cubic-bezier(.2,.7,.2,1)}
+#box.memories img.in{opacity:1;scale:1}
+#box.memories img:not([src]){visibility:hidden}
+@media (max-height:500px){#box.memories img{max-height:calc(100svh - 120px)}}
+#box.memories button{min-height:44px;border-color:rgba(243,238,228,.35);background:rgba(10,3,14,.5);font-size:.85em}
+#box.memories .next{display:grid;place-items:center;width:44px;padding:0}
+#box.memories .next::before{content:"";width:9px;height:9px;border:solid currentColor;border-width:1.5px 1.5px 0 0;rotate:45deg;translate:-2px 0}
+#box.memories .cap,#box.memories .note{display:block;align-self:stretch;margin:0;padding:0 20px;text-align:center;color:var(--bone);cursor:default}
+#box.memories .cap:empty,#box.memories .note:empty{position:absolute;width:1px;height:1px;overflow:hidden;padding:0;opacity:0}
+@keyframes box-in{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){#box.memories{animation:none}#box.memories img{transition:none;scale:1}}
 #box button{border:1px solid var(--bone);border-radius:99px;padding:8px 22px;color:var(--bone)}
 
 /* reveals: only hidden when motion is available */

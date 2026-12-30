@@ -17,6 +17,7 @@
   const FADE = 900;                                  // matches the fade-out in flower.css
 
   let points = null, fetching = null, how = "";      // the geometry, and where it was made
+  let photos = null;
   let lily = null, canvas = null, events = null, building = false, lost = 0, fallback = false;
   let near = false, seen = false, on = false, offAt = 0, scrolledAt = 0, lastY = -1;
   let raf = 0, last = 0, slow = 0, frames = 0, size = "";
@@ -81,7 +82,10 @@
       const el = document.createElement("canvas");
       view.appendChild(el);
       try {
-        lily = window.createLilyCluster(el, points, quality);
+        /* tap targets on the seven open lilies (flower/lily-photos.js) */
+        photos = window.lilyPhotos.attach(view);
+        const options = Object.assign({ onFrame: photos.frame }, quality);
+        lily = window.createLilyCluster(el, points, options);
       } catch (e) { el.remove(); return useStill(); }
       canvas = el;
       points = null;                                 // now held by the graphics chip
@@ -97,19 +101,30 @@
     if (events) events.abort();
     if (lily) lily.destroy();
     if (canvas) canvas.remove();
-    lily = canvas = events = null;
+    lily = canvas = events = photos = null;
     slow = frames = 0;
   }
 
   /* listeners live on the canvas only; vertical swipes stay with the page */
   function listen(el, signal) {
-    let held = null, x = 0, y = 0;
+    const SLOP = 8;                   // a finger may wobble this far and still be a tap
+    const viewer = document.getElementById("box");
+    let held = null, x = 0, y = 0, downX = 0, downY = 0, dragging = false;
+    const under = (e) => {                       // measured from the canvas itself, the same in every browser
+      const r = el.getBoundingClientRect();
+      return photos.pick(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
+    };
     const add = (type, fn) => el.addEventListener(type, fn, { signal, passive: true });
-    add("pointerdown", (e) => { held = e.pointerId; x = e.clientX; y = e.clientY; });
+    add("pointerdown", (e) => { held = e.pointerId; dragging = false; x = downX = e.clientX; y = downY = e.clientY; });
+    /* a tap or click that did not travel opens the lily under it; a drag only turns the flower */
+    add("click", (e) => { if (!dragging && Math.hypot(e.clientX - downX, e.clientY - downY) < SLOP) photos.open(under(e), null); });
     add("pointermove", (e) => {
       const mouse = e.pointerType === "mouse";
+      if (mouse) el.style.cursor = held === null && under(e) ? "pointer" : "";
       if (mouse && !reduce) lily.hover(e.offsetX / el.clientWidth * 2 - 1, e.offsetY / el.clientHeight * 2 - 1);
       if (held !== e.pointerId) return;
+      if (!dragging && Math.hypot(e.clientX - downX, e.clientY - downY) < SLOP) return;   // still a tap
+      dragging = true;
       lily.drag(e.clientX - x, mouse ? e.clientY - y : 0);
       x = e.clientX; y = e.clientY;
       if (reduce) lily.settle();                               // redraw at the new angle, time stands still
@@ -117,7 +132,8 @@
     const release = () => { held = null; };
     add("pointerup", release);
     add("pointercancel", release);
-    add("pointerleave", () => { release(); if (!reduce) lily.hover(0, 0); });
+    /* a photo opening over the scene is not the mouse leaving: hold the angle for when it closes */
+    add("pointerleave", () => { release(); if (!reduce && viewer.hidden) lily.hover(0, 0); });
     add("webglcontextlost", () => {             // start again on a fresh canvas
       drop();
       if (++lost > 2) useStill();

@@ -304,6 +304,7 @@ function render(dt) {
   const uFVal = Math.min(8.0 / 3.00, 8.0 * asp / 3.00);
   const uPsVal = Math.max(1.7, Math.min(cv.height, cv.width * 1.2) / 900 * 2.68) * (opt.pointScale || 1);
   const uHairVal = 1.0 + 0.42 * Math.sin(t * 0.55);
+  if (opt.onFrame) opt.onFrame(R, t, uFVal, asp);
 
   gl.depthMask(true);
   gl.clearColor(0.012, 0.004, 0.022, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);

@@ -70,7 +70,10 @@
     if (b) { stopRoll(); chapters[b.dataset.go].scrollIntoView({ behavior: "instant", block: "start" }); }
     toggle(false);
   });
-  addEventListener("keydown", (e) => { if (e.key === "Escape") { toggle(false); closeBox(); } });
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { toggle(false); closeBox(); }
+    else if (e.key === "ArrowRight" && !box.hidden && memories) memories.next();
+  });
 
   const fill = $(".track .fill"), rollBtn = $("#rollbtn");
   const laneBox = $(".lane");
@@ -135,9 +138,49 @@
 
   /* ---------- photo pile + lightbox ---------- */
   const box = $("#box"), boxImg = $("img", box);
-  let opener = null;
-  function closeBox() { if (box.hidden) return; box.hidden = true; if (opener) opener.focus(); }
-  box.addEventListener("click", closeBox);
+  let opener = null, memories = null, openedAt = 0;
+  function closeBox() {
+    if (box.hidden) return;
+    box.hidden = true;
+    if (memories) memories.closed();
+    memories = null;
+    if (opener) opener.focus();
+  }
+  /* photo = { src, alt, wide }, or { memories } for the lilies, which choose what to show */
+  function openBox(photo, from) {
+    if (memories) memories.closed();
+    memories = photo.memories || null;
+    opener = from;
+    openedAt = performance.now();
+    boxImg.removeAttribute("src");                    // never show the last photo while the next loads
+    boxImg.className = "";
+    delete boxImg.dataset.retry;
+    $(".cap", box).textContent = $(".note", box).textContent = "";
+    box.classList.toggle("memories", !!memories);
+    box.classList.toggle("wide", !!photo.wide);
+    if (!memories) { boxImg.src = photo.src; boxImg.alt = photo.alt; }
+    box.hidden = false; $(".pan", box).scrollLeft = 0; $("button", box).focus();
+    if (memories) memories.start();
+  }
+  window.viewer = { open: openBox };
+  /* for the lilies: the photo or the arrow brings the next one; anywhere around them closes */
+  box.addEventListener("click", (e) => {
+    if (memories) {
+      if (e.target === boxImg || e.target.closest(".next")) return memories.next();
+      if (e.target.closest(".cap")) return;
+      if (!e.target.closest("button") && performance.now() - openedAt < 350) return;   // the second half of a double tap
+    }
+    closeBox();
+  });
+  /* or swipe to the left */
+  let swipe = null;
+  box.addEventListener("pointerdown", (e) => { swipe = e.isPrimary ? [e.clientX, e.clientY] : null; });
+  box.addEventListener("pointerup", (e) => {
+    if (!memories || !swipe || (window.visualViewport && visualViewport.scale > 1.05)) return;
+    const dx = e.clientX - swipe[0], dy = e.clientY - swipe[1];
+    swipe = null;
+    if (dx < -45 && Math.abs(dx) > Math.abs(dy) * 1.5) memories.next();
+  });
   document.addEventListener("click", (e) => {
     const snap = e.target.closest(".snap");
     if (snap && !snap.classList.contains("lifted")) {
@@ -147,10 +190,7 @@
     }
     const z = e.target.closest(".zoom");
     if (z) {
-      opener = z;
-      boxImg.src = $("img", z).src; boxImg.alt = $("img", z).alt;
-      box.classList.toggle("wide", z.hasAttribute("data-pan"));
-      box.hidden = false; $(".pan", box).scrollLeft = 0; $("button", box).focus();
+      openBox({ src: $("img", z).src, alt: $("img", z).alt, wide: z.hasAttribute("data-pan") }, z);
     }
   });
   $$(".snap:not(:has(.zoom))").forEach((s) => (s.tabIndex = 0));
@@ -163,7 +203,10 @@
     if (n >= 2) return;
     img.dataset.retry = n + 1;
     const src = img.getAttribute("src");
-    setTimeout(() => { img.removeAttribute("src"); img.setAttribute("src", src); }, 800 * (n + 1));
+    setTimeout(() => {
+      if (img.getAttribute("src") !== src) return;          // it has moved on to another picture
+      img.removeAttribute("src"); img.setAttribute("src", src);
+    }, 800 * (n + 1));
   };
   document.addEventListener("error", (e) => { if (e.target.tagName === "IMG") retry(e.target); }, true);
   /* anything that had already failed before this script ran */
