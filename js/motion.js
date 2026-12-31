@@ -190,7 +190,7 @@
     }
     const z = e.target.closest(".zoom");
     if (z) {
-      openBox({ src: $("img", z).src, alt: $("img", z).alt, wide: z.hasAttribute("data-pan") }, z);
+      openBox({ src: $("img", z).currentSrc || $("img", z).src, alt: $("img", z).alt, wide: z.hasAttribute("data-pan") }, z);
     }
   });
   $$(".snap:not(:has(.zoom))").forEach((s) => (s.tabIndex = 0));
@@ -202,6 +202,8 @@
     const n = Number(img.dataset.retry || 0);
     if (n >= 2) return;
     img.dataset.retry = n + 1;
+    if (n === 1 && img.parentNode.tagName === "PICTURE")    // last try: the .jpg
+      img.parentNode.querySelectorAll('source[type="image/webp"]').forEach((s) => s.remove());
     const src = img.getAttribute("src");
     setTimeout(() => {
       if (img.getAttribute("src") !== src) return;          // it has moved on to another picture

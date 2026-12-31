@@ -25,18 +25,20 @@
   let atEnd = false, playAtEnd = false;
   let req = null;                              // the playback request in flight, if any
   let heard = false;                           // the element is playing, so a pause now came from outside
+  let stalled = false, started = false;        // waiting for data; something has played this visit
   let note = null;                             // "blocked" | "resume": why a tap is needed
   const problem = {};                          // track -> "network" | "missing" | "invalid", until retried
   const position = [];
 
   /* ---------- volume ----------
-     iPhones ignore audio.volume, so fades go through Web Audio where that is safe.
-     The element is only routed there once the context is really running (a routed
-     element is silent otherwise). Before Safari 16.4 Web Audio is silenced by the
-     ring switch, so older iPhones keep to the plain element. */
+     On iPhone and iPad the plain audio element is used and nothing else. Routing it
+     through Web Audio (the only way to fade there) left songs silent on a real phone
+     while looking as if they were playing. So iOS has no gradual fades: it ignores
+     audio.volume, and the phone's own buttons set the loudness.
+     Elsewhere fades use Web Audio, attached only once the context is really running. */
   const AC = window.AudioContext || window.webkitAudioContext;
   const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const canRoute = !!AC && location.protocol !== "file:" && (!IOS || !!navigator.audioSession);
+  const canRoute = !!AC && !IOS && location.protocol !== "file:";
   let ctx = null, gain = null, level = 0;
   let noRoute = false, stuck = false;          // stuck: even a tap could not wake the context
 
@@ -55,8 +57,6 @@
   function unlock() {                          // call inside a tap
     if (!canRoute || noRoute) return;
     try {
-      /* lets sound play with the iPhone ring switch on silent (Safari 16.4+) */
-      if (navigator.audioSession) navigator.audioSession.type = "playback";
       if (!ctx) { ctx = new AC(); ctx.addEventListener("statechange", contextChanged); }
       if (awake()) connect(); else ctx.resume().then(connect, () => {});
     } catch (e) { noRoute = true; }
@@ -137,7 +137,7 @@
     const giveUp = setTimeout(() => { if (req === r && audio.readyState < 3) { fail(i); changed(); } }, 20000);
     r.promise = Promise.resolve(p).then(() => "ok", (err) => {
       if (req !== r) return "stale";
-      if (err.name === "NotAllowedError") { wantPlay = false; note = "blocked"; show(); return "blocked"; }
+      if (err.name === "NotAllowedError") { wantPlay = false; note = started ? "resume" : "blocked"; show(); return "blocked"; }
       if (err.name === "AbortError") return "aborted";
       fail(i);
       return "failed";
@@ -259,13 +259,14 @@
       if (shouldPlay()) request();
     });
     on("error", () => { if (loaded !== null && a.error && a.error.code !== 1) { fail(loaded); changed(); } });
+    on("waiting", () => { stalled = true; render(); });
     on("pause", () => {                        // lock screen, headphones, a phone call
       if (heard && !a.ended && !a.error && !document.hidden) wantPlay = false;
       heard = false;
       render();
     });
     on("playing", () => {
-      heard = true;
+      heard = true; started = true; stalled = false;
       if (!wantPlay && !a.paused && !document.hidden) { wantPlay = true; note = null; }   // lock-screen play
       if (gain && !awake()) changed(); else render();
     });
@@ -333,7 +334,8 @@
   function render() {
     const t = tracks[wanted], bad = problem[wanted];
     const msg = bad ? SAY[bad] : !wantPlay && note ? SAY[note] : "";
-    const playing = !audio.paused && wantPlay && !msg;
+    const playing = !audio.paused && heard && !stalled && wantPlay && !msg;   // only once it really is
+    const loading = !playing && !audio.paused && wantPlay && !msg;
     player.hidden = !choice || !!document.getElementById("gate");
     player.classList.toggle("is-playing", playing && !muted);
     player.classList.toggle("is-muted", muted);
@@ -346,7 +348,7 @@
     set(playBtn, on ? "pause" : "play", on ? "Pause music" : bad ? "Try the music again" : "Play music");
     set(muteBtn, muted ? "muted" : "sound", muted ? "Unmute music" : "Mute music");
     muteBtn.setAttribute("aria-pressed", String(muted));
-    const status = msg || (playing ? (muted ? "Muted" : "Playing") : muted ? "Paused, muted" : "Paused");
+    const status = msg || (playing ? (muted ? "Muted" : "Playing") : loading ? "Loading" : muted ? "Paused, muted" : "Paused");
     disc.setAttribute("aria-label", `Music: ${t.title}${t.artist ? ", " + t.artist : ""}. ${status}`);
   }
 

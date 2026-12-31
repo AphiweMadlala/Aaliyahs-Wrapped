@@ -59,8 +59,11 @@
         const img = new Image();
         img.fetchPriority = priority;
         img.onload = () => ok(img);
-        img.onerror = () => { fetched.delete(memory); no(new Error("photo did not load")); };
-        img.src = memory.photo;
+        img.onerror = () => {
+          if (img.getAttribute("src") !== memory.photo) { img.src = memory.photo; return; }   // fall back to the .jpg
+          fetched.delete(memory); no(new Error("photo did not load"));
+        };
+        img.src = (window.WEBP || []).includes(memory.photo) ? memory.photo.replace(/\.jpg$/, ".webp") : memory.photo;
       });
       job.catch(() => {});                                  // whoever asks for it deals with a failure
       fetched.set(memory, job);

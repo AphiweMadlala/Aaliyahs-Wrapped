@@ -5,16 +5,20 @@
   const stat = (id) => window.STATS.find((s) => s.id === id);
 
   /* ---------- media ---------- */
+  const webp = (p) => ((window.WEBP || []).includes(p) ? p.replace(/\.jpg$/, ".webp") : "");
+  const source = (path, media) => `<source${media ? ` media="${media}"` : ""} type="image/webp" srcset="${esc(path)}">`;
   function media(m, cls, opts) {
     opts = opts || {};
     const cap = opts.caption === false ? "" : (opts.caption || m.caption);
     /* a looping clip can name a still frame, shown when reduced motion is on */
-    const still = m.still ? `<source media="(prefers-reduced-motion: reduce)" srcset="${esc(m.still)}">` : "";
+    const calm = "(prefers-reduced-motion: reduce)";
+    const still = m.still ? (webp(m.still) ? source(webp(m.still), calm) : "") + `<source media="${calm}" srcset="${esc(m.still)}">` : "";
+    const light = m.src && webp(m.src) ? source(webp(m.src)) : "";
     /* the picture's real size, so its space is held before it loads and nothing jumps */
     const size = (window.SIZES || {})[m.src];
     const dims = size ? ` width="${size[0]}" height="${size[1]}"` : "";
     const inner = m.src
-      ? `<button class="zoom" type="button"${m.pan ? " data-pan" : ""} aria-label="Enlarge: ${esc(m.alt)}"><picture>${still}<img src="${esc(m.src)}" alt="${esc(m.alt)}"${dims} loading="${m.eager ? "eager" : "lazy"}" decoding="async"${m.focus ? ` style="object-position:${esc(m.focus)}"` : ""}></picture>${(m.highlights || []).map(([top, h]) => `<i class="hl" style="top:${top}%;height:${h}%"></i>`).join("")}</button>`
+      ? `<button class="zoom" type="button"${m.pan ? " data-pan" : ""} aria-label="Enlarge: ${esc(m.alt)}"><picture>${still}${light}<img src="${esc(m.src)}" alt="${esc(m.alt)}"${dims} loading="${m.eager ? "eager" : "lazy"}"${m.eager ? ' fetchpriority="high"' : ""} decoding="async"${m.focus ? ` style="object-position:${esc(m.focus)}"` : ""}></picture>${(m.highlights || []).map(([top, h]) => `<i class="hl" style="top:${top}%;height:${h}%"></i>`).join("")}</button>`
       : `<div class="ph" style="aspect-ratio:${m.ratio}" role="img" aria-label="Placeholder: ${esc(m.label)}">
            <span class="ph-label">${esc(m.label)}</span><span class="ph-file">${esc(m.file.replace("assets/", ""))}</span></div>`;
     const shape = size ? ` style="--r:${(size[0] / size[1]).toFixed(4)}"` : "";

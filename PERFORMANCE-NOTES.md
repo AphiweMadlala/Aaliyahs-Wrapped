@@ -31,6 +31,12 @@ Preparing the flower blocked the page for about 1.5 s before and under 0.1 s aft
   fallback on the page. The flower is drawn only while on screen, at half rate while the page is moving,
   and is kept, not rebuilt, when scrolling away and back.
 
+## Pictures
+
+- Each photo that benefits has a `.webp` copy at the same pixel size and colour profile; the `.jpg` is the fallback.
+  A new photo works without one. Listed in `data/sizes.js` (`window.WEBP`).
+- `js/images.js` fetches pictures a few screens before she reaches them, two at a time.
+
 ## Not tested
 
 A real iPhone or Safari, and frame rate or battery use on a real graphics chip.

@@ -53,9 +53,8 @@ MEDIA.horse.focus = "50% 12%";   /* which part shows inside the circle */
 MEDIA.start[0].src = MEDIA.start[0].file;
 MEDIA.start[1].src = MEDIA.start[1].file;
 MEDIA.start[2].src = MEDIA.start[2].file;
-/* chapter one loads with the page, so it is there before she scrolls to it */
-MEDIA.horse.eager = true;
-MEDIA.start.forEach((m) => (m.eager = true));
+/* only the first picture loads with the page; js/images.js fetches the rest ahead of her */
+MEDIA.opener.eager = true;
 MEDIA.driving.src = MEDIA.driving.file;
 MEDIA.results.src = MEDIA.results.file;
 MEDIA.work.src = MEDIA.work.file;
