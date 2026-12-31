@@ -39,6 +39,10 @@
   const AC = window.AudioContext || window.webkitAudioContext;
   const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const canRoute = !!AC && !IOS && location.protocol !== "file:";
+  /* ?fade=1 (on trial): songs play from decoded buffers, which can fade on iPhone too.
+     Before iOS 16.4 the ring switch would silence them, so those phones are left out. */
+  const buffered = /[?&]fade=1\b/.test(location.search) && !!AC && !!window.BufferPlayer &&
+    location.protocol !== "file:" && (!IOS || !!navigator.audioSession);
   let ctx = null, gain = null, level = 0;
   let noRoute = false, stuck = false;          // stuck: even a tap could not wake the context
 
@@ -55,11 +59,34 @@
     } catch (e) { noRoute = true; }            // the plain element still works
   }
   function unlock() {                          // call inside a tap
+    if (buffered) return unlockBuffers();
     if (!canRoute || noRoute) return;
     try {
       if (!ctx) { ctx = new AC(); ctx.addEventListener("statechange", contextChanged); }
       if (awake()) connect(); else ctx.resume().then(connect, () => {});
     } catch (e) { noRoute = true; }
+  }
+  function unlockBuffers() {
+    if (noRoute) return;
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = "playback";
+      if (!ctx) {
+        ctx = new AC();
+        ctx.addEventListener("statechange", contextChanged);
+        gain = ctx.createGain();
+        gain.gain.value = 0;
+        gain.connect(ctx.destination);
+        const tick = ctx.createBufferSource();        // one silent sample, started inside the tap
+        tick.buffer = ctx.createBuffer(1, 1, 22050);
+        tick.connect(ctx.destination);
+        tick.start(0);
+      }
+      if (!awake()) ctx.resume().catch(() => {});
+    } catch (e) { dropBuffers(); }
+  }
+  function dropBuffers() {                     // Web Audio unusable: the plain element instead
+    noRoute = true; gain = null; ctx = null; loaded = null;
+    audio = makeElement();
   }
   function contextChanged() {
     if (awake()) connect();
@@ -126,6 +153,7 @@
     req = null; heard = false;                 // anything still waiting belongs to the old song
     loaded = i;
     audio.src = tracks[i].url + "#t=" + (position[i] || tracks[i].at);
+    if (buffered && tracks[i + 1]) window.BufferPlayer.preload(tracks[i + 1].url);   // the file, ahead of time
   }
 
   /* the only place play() is called; resolves "ok" | "blocked" | "aborted" | "failed" | "stale" */
@@ -245,7 +273,7 @@
   }
 
   function makeElement() {
-    const a = new Audio();
+    const a = buffered && !noRoute ? window.BufferPlayer(() => ctx, () => gain) : new Audio();
     a.preload = "none";
     const on = (type, fn) => a.addEventListener(type, () => { if (a === audio) fn(); });
     on("loadedmetadata", () => {
@@ -273,6 +301,7 @@
     return a;
   }
   audio = makeElement();
+  if (buffered && choice !== "silent") window.BufferPlayer.preload(tracks[0].url);   // ready for the first tap
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { if (stopFade) stopFade(); quietPause(); render(); }

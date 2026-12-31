@@ -27,6 +27,8 @@ The audio itself has not been listened to.
 - Only one play() request can be waiting at a time.
 - iPhone and iPad use the plain audio element only: Web Audio routing left songs silent on a real phone. There are no
   gradual fades there, and the phone's volume buttons set the loudness.
+- On trial, add `?fade=1` to the link: songs play from decoded Web Audio buffers (`js/buffer-player.js`), so they fade
+  on iPhone too. Not yet tried on a real phone.
 - Elsewhere fades use Web Audio once it is running. If it cannot be woken, the player drops it after a second tap.
 
 ## Tests run (Chromium with the real files, phone and desktop sizes)
