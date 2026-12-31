@@ -31,18 +31,18 @@
   const position = [];
 
   /* ---------- volume ----------
-     On iPhone and iPad the plain audio element is used and nothing else. Routing it
-     through Web Audio (the only way to fade there) left songs silent on a real phone
-     while looking as if they were playing. So iOS has no gradual fades: it ignores
-     audio.volume, and the phone's own buttons set the loudness.
-     Elsewhere fades use Web Audio, attached only once the context is really running. */
+     iPhones ignore audio.volume, so fades there need Web Audio. Routing the audio element
+     into it left songs silent on a real phone, so on iOS the songs are played from decoded
+     buffers instead (js/buffer-player.js). ?fade=0 on the link gives the plain element
+     (no fades). Elsewhere the element is routed, once the context is really running. */
   const AC = window.AudioContext || window.webkitAudioContext;
   const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const canRoute = !!AC && !IOS && location.protocol !== "file:";
-  /* ?fade=1 (on trial): songs play from decoded buffers, which can fade on iPhone too.
-     Before iOS 16.4 the ring switch would silence them, so those phones are left out. */
-  const buffered = /[?&]fade=1\b/.test(location.search) && !!AC && !!window.BufferPlayer &&
-    location.protocol !== "file:" && (!IOS || !!navigator.audioSession);
+  /* Before iOS 16.4 the ring switch would silence buffers, so those phones get the plain element.
+     ?fade=1 tries the buffers on any other browser. */
+  const asked = (/[?&]fade=([01])\b/.exec(location.search) || [])[1];
+  const buffered = !!AC && !!window.BufferPlayer && location.protocol !== "file:" &&
+    (IOS ? !!navigator.audioSession && asked !== "0" : asked === "1");
   let ctx = null, gain = null, level = 0;
   let noRoute = false, stuck = false;          // stuck: even a tap could not wake the context
 
@@ -186,6 +186,7 @@
     quietPause();
     loaded = null;                             // so it is fetched afresh next time
     problem[i] = code === 3 ? "invalid" : "network";
+    if (buffered && code === 3) stuck = true;  // could not be decoded: the next tap uses the plain element
     show();
     /* only a clear "not found" from the server means the file is missing */
     fetch(tracks[i].url, { method: "HEAD", cache: "no-store" })

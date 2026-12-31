@@ -25,10 +25,8 @@ The audio itself has not been listened to.
 - The sound choice is remembered for the visit. After a reload, music waits for a tap on play.
 - The player is never hidden by a failure. It says why, and a tap on play tries again (so does revisiting the chapter).
 - Only one play() request can be waiting at a time.
-- iPhone and iPad use the plain audio element only: Web Audio routing left songs silent on a real phone. There are no
-  gradual fades there, and the phone's volume buttons set the loudness.
-- On trial, add `?fade=1` to the link: songs play from decoded Web Audio buffers (`js/buffer-player.js`), so they fade
-  on iPhone too. Not yet tried on a real phone.
+- iPhone and iPad (iOS 16.4+) play the songs from decoded Web Audio buffers (`js/buffer-player.js`), so they fade.
+  Add `?fade=0` to the link for the plain audio element instead (no fades). Older iOS always gets the plain element.
 - Elsewhere fades use Web Audio once it is running. If it cannot be woken, the player drops it after a second tap.
 
 ## Tests run (Chromium with the real files, phone and desktop sizes)
