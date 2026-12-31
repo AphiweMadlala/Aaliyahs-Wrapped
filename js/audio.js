@@ -1,5 +1,7 @@
 /* One audio element for the whole story. Because there is only one,
-   two songs can never play at once: a change is fade out, swap, fade in. */
+   two songs can never play at once: a change is fade out, swap, fade in.
+   play() is only ever called by request(), so there is never more than one
+   playback request waiting. A song that fails stays retryable. */
 (function () {
   "use strict";
   const cfg = window.SOUNDTRACK;
@@ -14,39 +16,79 @@
     set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* private mode */ } }
   };
 
-  const audio = new Audio();
-  audio.preload = "none";
-
+  let audio = null;                            // the one element (see makeElement)
   let choice = store.get("aw-sound");          // "sound" | "silent" | null
   let muted = store.get("aw-muted") === "1";
   let wantPlay = false;                        // what the visitor has asked for
   let wanted = 0;                              // song for the chapter on screen
   let loaded = null;                           // song in the audio element
   let atEnd = false, playAtEnd = false;
-  const missing = [], failed = [], position = [];  // failed: retried on the next visit
-  const broken = (i) => !!(missing[i] || failed[i]);
+  let req = null;                              // the playback request in flight, if any
+  let heard = false;                           // the element is playing, so a pause now came from outside
+  let note = null;                             // "blocked" | "resume": why a tap is needed
+  const problem = {};                          // track -> "network" | "missing" | "invalid", until retried
+  const position = [];
 
   /* ---------- volume ----------
-     iPhones ignore audio.volume, so fades go through Web Audio where possible. */
+     iPhones ignore audio.volume, so fades go through Web Audio where that is safe.
+     The element is only routed there once the context is really running (a routed
+     element is silent otherwise). Before Safari 16.4 Web Audio is silenced by the
+     ring switch, so older iPhones keep to the plain element. */
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const canRoute = !!AC && location.protocol !== "file:" && (!IOS || !!navigator.audioSession);
   let ctx = null, gain = null, level = 0;
+  let noRoute = false, stuck = false;          // stuck: even a tap could not wake the context
+
+  const awake = () => !!ctx && ctx.state === "running";
   function connect() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (ctx || !AC || location.protocol === "file:") return;
+    if (gain || !awake()) return;
+    try {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      g.connect(ctx.destination);
+      ctx.createMediaElementSource(audio).connect(g);
+      gain = g;
+      setLevel(level);
+    } catch (e) { noRoute = true; }            // the plain element still works
+  }
+  function unlock() {                          // call inside a tap
+    if (!canRoute || noRoute) return;
     try {
       /* lets sound play with the iPhone ring switch on silent (Safari 16.4+) */
       if (navigator.audioSession) navigator.audioSession.type = "playback";
-      const c = new AC(), g = c.createGain();
-      g.gain.value = 0;
-      c.createMediaElementSource(audio).connect(g).connect(c.destination);
-      ctx = c; gain = g;
-    } catch (e) { ctx = gain = null; }
+      if (!ctx) { ctx = new AC(); ctx.addEventListener("statechange", contextChanged); }
+      if (awake()) connect(); else ctx.resume().then(connect, () => {});
+    } catch (e) { noRoute = true; }
   }
-  function wake() { if (ctx && ctx.state !== "running") ctx.resume().catch(() => {}); }
+  function contextChanged() {
+    if (awake()) connect();
+    else if (gain && !audio.paused && !document.hidden) changed();   // wake it, or ask for a tap
+  }
+  /* true once sound can be heard: always for the plain element */
+  function audible(ms) {
+    if (!gain || awake()) return Promise.resolve(true);
+    return new Promise((done) => {
+      const t = setTimeout(() => done(awake()), ms);
+      const end = () => { clearTimeout(t); done(awake()); };
+      ctx.resume().then(end, end);
+    });
+  }
+  /* Web Audio will not wake: drop it, and the element tied to it, for ordinary playback */
+  function goPlain() {
+    remember();
+    const old = audio;
+    req = null; heard = false; loaded = null; gain = null; noRoute = true; stuck = false;
+    audio = makeElement();
+    old.pause(); old.removeAttribute("src"); old.load();
+    ctx.close().catch(() => {});
+    ctx = null;
+  }
   function setLevel(v) {
     level = v;
-    const out = muted ? 0 : v * cfg.volume;
-    if (gain) gain.gain.value = out;
-    else audio.volume = Math.max(0, Math.min(1, out));
+    const out = muted ? 0 : Math.max(0, Math.min(1, v * cfg.volume));
+    if (gain) { gain.gain.value = out; audio.volume = 1; }
+    else audio.volume = out;
     audio.muted = muted;
   }
 
@@ -66,10 +108,13 @@
   }
 
   /* ---------- playback ---------- */
-  let pending = null, ourPause = false;
-  const shouldPlay = () => wantPlay && !document.hidden && (!atEnd || playAtEnd) && !broken(wanted);
+  const shouldPlay = () => wantPlay && !document.hidden && (!atEnd || playAtEnd) && !problem[wanted];
+  let tapped = false;                          // the attempt under way began with a tap
 
-  function quietPause() { if (!audio.paused) { ourPause = true; audio.pause(); } }
+  function quietPause() {                      // our own pause
+    heard = false; req = null;
+    if (!audio.paused) audio.pause();
+  }
   function remember() {
     if (loaded === null) return;
     const t = audio.currentTime;
@@ -78,23 +123,46 @@
   }
   function load(i) {
     remember();
+    req = null; heard = false;                 // anything still waiting belongs to the old song
     loaded = i;
     audio.src = tracks[i].url + "#t=" + (position[i] || tracks[i].at);
   }
+
+  /* the only place play() is called; resolves "ok" | "blocked" | "aborted" | "failed" | "stale" */
+  function request() {
+    if (req) return req.promise;               // already asking: never ask twice
+    const r = (req = {}), i = loaded;
+    let p;
+    try { p = audio.play(); } catch (e) { p = Promise.reject(e); }
+    const giveUp = setTimeout(() => { if (req === r && audio.readyState < 3) { fail(i); changed(); } }, 20000);
+    r.promise = Promise.resolve(p).then(() => "ok", (err) => {
+      if (req !== r) return "stale";
+      if (err.name === "NotAllowedError") { wantPlay = false; note = "blocked"; show(); return "blocked"; }
+      if (err.name === "AbortError") return "aborted";
+      fail(i);
+      return "failed";
+    }).then((result) => {
+      clearTimeout(giveUp);
+      if (req === r) req = null;
+      render();
+      return result;
+    });
+    return r.promise;
+  }
+
+  /* a song that did not load: keep the player, say so, and let it be tried again */
   function fail(i) {
     if (loaded !== i) return;
-    failed[i] = true;
+    const code = audio.error && audio.error.code;
+    remember();
+    quietPause();
     loaded = null;                             // so it is fetched afresh next time
-  }
-  function play() {
-    const i = loaded;
-    pending = audio.play().then(() => true, (err) => {
-      if (err.name === "NotAllowedError") wantPlay = false;      // browser said no
-      else if (err.name !== "AbortError") fail(i);               // missing or damaged
-      render();
-      return false;
-    });
-    return pending;
+    problem[i] = code === 3 ? "invalid" : "network";
+    show();
+    /* only a clear "not found" from the server means the file is missing */
+    fetch(tracks[i].url, { method: "HEAD", cache: "no-store" })
+      .then((r) => { if (problem[i] && (r.status === 404 || r.status === 410)) { problem[i] = "missing"; render(); } })
+      .catch(() => {});
   }
 
   let running = false, again = false;
@@ -102,15 +170,15 @@
     again = true;
     if (running) return;
     running = true;
-    while (again) { again = false; await step(); }
-    running = false;
+    try { while (again) { again = false; await step(); } }
+    finally { running = false; }
     render();
   }
   async function step() {
     if (!shouldPlay()) {
       if (audio.paused) return;
-      const ending = atEnd && wantPlay && !document.hidden && !broken(wanted);
-      if (await fade(0, ending ? cfg.endFade : broken(wanted) ? cfg.fadeOut : 0.3)) {
+      const ending = atEnd && wantPlay && !document.hidden && !problem[wanted];
+      if (await fade(0, ending ? cfg.endFade : 0.3)) {
         if (!shouldPlay()) quietPause();
       } else again = true;
       return;
@@ -123,9 +191,25 @@
       if (!shouldPlay()) return;
       load(wanted);
     }
-    if (audio.paused) { setLevel(0); if (!(await play())) return; }
-    else if (pending && !(await pending)) return;
+    if (audio.paused) { setLevel(0); request(); }
+    if (req) {
+      const result = await req.promise;
+      if (result !== "ok") {
+        if (loaded !== wanted) again = true;
+        else if (result === "aborted" && !again && shouldPlay()) wantPlay = false;   // stopped from outside
+        return;
+      }
+    }
     if (loaded !== wanted || !shouldPlay()) { again = true; return; }
+    if (!(await audible(1000))) {              // never leave it "playing" in silence
+      quietPause();
+      wantPlay = false; note = "resume"; stuck = tapped;
+      show();
+      return;
+    }
+    if (loaded !== wanted || !shouldPlay()) { again = true; return; }
+    tapped = false; note = null;
+    render();
     await fade(1, cfg.fadeIn);
   }
   /* something the player depends on has changed */
@@ -140,42 +224,60 @@
   function userPlay() {
     wantPlay = true;
     playAtEnd = atEnd;
-    connect(); wake();
+    note = null;
+    tapped = true;
+    delete problem[wanted];                    // a tap is always a fresh try
+    if (gain && stuck) goPlain();
+    unlock();
     if (audio.paused && shouldPlay()) {
       if (loaded !== wanted) load(wanted);
       setLevel(0);
-      play();
+      request();                               // made here, while the tap still counts
     }
     changed();
   }
   function userPause() {
     wantPlay = false;
+    note = null;
     if (stopFade) stopFade();
     quietPause();
     changed();
   }
 
-  audio.addEventListener("loadedmetadata", () => {
-    const from = position[loaded] || tracks[loaded].at;
-    if (audio.currentTime < from - 0.5) audio.currentTime = from;
-  });
-  audio.addEventListener("ended", () => {       // long reader: start the same part again
-    delete position[loaded];
-    audio.currentTime = tracks[loaded].at;
-    if (shouldPlay()) play();
-  });
-  audio.addEventListener("error", () => { if (loaded !== null) { fail(loaded); changed(); } });
-  audio.addEventListener("pause", () => {
-    if (ourPause) ourPause = false;
-    else if (!audio.ended && !document.hidden && !audio.error) wantPlay = false; // lock screen, headphones
-    render();
-  });
-  audio.addEventListener("playing", () => { if (!wantPlay && !audio.paused && !document.hidden) wantPlay = true; render(); }); // lock-screen play
+  function makeElement() {
+    const a = new Audio();
+    a.preload = "none";
+    const on = (type, fn) => a.addEventListener(type, () => { if (a === audio) fn(); });
+    on("loadedmetadata", () => {
+      const from = position[loaded] || tracks[loaded].at;
+      if (a.currentTime < from - 0.5) a.currentTime = from;
+    });
+    on("ended", () => {                        // long reader: start the same part again
+      delete position[loaded];
+      heard = false;
+      a.currentTime = tracks[loaded].at;
+      if (shouldPlay()) request();
+    });
+    on("error", () => { if (loaded !== null && a.error && a.error.code !== 1) { fail(loaded); changed(); } });
+    on("pause", () => {                        // lock screen, headphones, a phone call
+      if (heard && !a.ended && !a.error && !document.hidden) wantPlay = false;
+      heard = false;
+      render();
+    });
+    on("playing", () => {
+      heard = true;
+      if (!wantPlay && !a.paused && !document.hidden) { wantPlay = true; note = null; }   // lock-screen play
+      if (gain && !awake()) changed(); else render();
+    });
+    return a;
+  }
+  audio = makeElement();
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { if (stopFade) stopFade(); quietPause(); }
-    else { wake(); changed(); }
+    if (document.hidden) { if (stopFade) stopFade(); quietPause(); render(); }
+    else changed();
   });
+  addEventListener("pageshow", (e) => { if (e.persisted) changed(); });
 
   /* ---------- which chapter is on screen ---------- */
   const trackFor = (ch) => Math.max(0, tracks.findIndex((t) => t.chapters.includes(ch)));
@@ -190,7 +292,7 @@
     if (next === candidate) return;
     candidate = next;
     clearTimeout(timer);
-    if (next !== wanted) timer = setTimeout(() => { delete failed[wanted]; wanted = next; changed(); announce(); }, cfg.settle);
+    if (next !== wanted) timer = setTimeout(() => { delete problem[wanted]; wanted = next; changed(); announce(); }, cfg.settle);
   }
 
   /* ---------- controller ---------- */
@@ -199,6 +301,7 @@
     <div id="player" hidden>
       <button type="button" class="pl-disc" aria-expanded="false" aria-controls="pl-panel">
         <span class="pl-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="pl-off" aria-hidden="true"></span>
       </button>
       <div class="pl-panel" id="pl-panel" hidden>
         <p class="pl-song" aria-live="polite"><b></b><span></span></p>
@@ -218,17 +321,33 @@
     muted: svg("M4 9v6h4l5 4V5L8 9zm11.3.3 1.8 1.8 1.8-1.8 1 1-1.8 1.8 1.8 1.8-1 1-1.8-1.8-1.8 1.8-1-1 1.8-1.8-1.8-1.8z")
   };
 
+  q(".pl-off").innerHTML = ICON.muted;
+  const SAY = {
+    blocked: "Tap play to start",
+    resume: "Tap play to resume",
+    network: "Didn\u2019t load. Tap play",
+    missing: "Song file missing",
+    invalid: "Song can\u2019t be played"
+  };
+
   function render() {
-    const t = tracks[wanted], playing = !audio.paused && wantPlay;
-    player.hidden = !choice || broken(wanted) || !!document.getElementById("gate");
+    const t = tracks[wanted], bad = problem[wanted];
+    const msg = bad ? SAY[bad] : !wantPlay && note ? SAY[note] : "";
+    const playing = !audio.paused && wantPlay && !msg;
+    player.hidden = !choice || !!document.getElementById("gate");
     player.classList.toggle("is-playing", playing && !muted);
-    q(".pl-song b").textContent = t.title;
-    q(".pl-song span").textContent = t.artist || "";
+    player.classList.toggle("is-muted", muted);
+    player.classList.toggle("is-alert", !!msg);
+    const text = (sel, v) => { const n = q(sel); if (n.textContent !== v) n.textContent = v; };
+    text(".pl-song b", t.title);
+    text(".pl-song span", msg || t.artist || "");
     const set = (b, icon, label) => { if (b.dataset.i !== icon) { b.dataset.i = icon; b.innerHTML = ICON[icon]; } b.setAttribute("aria-label", label); };
-    set(playBtn, wantPlay ? "pause" : "play", wantPlay ? "Pause music" : "Play music");
+    const on = wantPlay && !bad;
+    set(playBtn, on ? "pause" : "play", on ? "Pause music" : bad ? "Try the music again" : "Play music");
     set(muteBtn, muted ? "muted" : "sound", muted ? "Unmute music" : "Mute music");
     muteBtn.setAttribute("aria-pressed", String(muted));
-    disc.setAttribute("aria-label", `Music: ${t.title}${t.artist ? ", " + t.artist : ""}. ${playing ? (muted ? "Muted" : "Playing") : "Paused"}`);
+    const status = msg || (playing ? (muted ? "Muted" : "Playing") : muted ? "Paused, muted" : "Paused");
+    disc.setAttribute("aria-label", `Music: ${t.title}${t.artist ? ", " + t.artist : ""}. ${status}`);
   }
 
   let closer = 0;
@@ -239,13 +358,16 @@
     if (yes && ms) closer = setTimeout(() => (panel.contains(document.activeElement) ? open(true, ms) : open(false)), ms);
   }
   const announce = () => { if (wantPlay && !player.hidden) open(true, 3200); };
+  const show = () => { render(); if (!player.hidden) open(true, 6000); };   // something needs a tap
 
   disc.addEventListener("click", () => open(panel.hidden, 6000));
-  playBtn.addEventListener("click", () => { wantPlay ? userPause() : userPlay(); open(true, 6000); });
+  playBtn.addEventListener("click", () => { wantPlay && !problem[wanted] ? userPause() : userPlay(); open(true, 6000); });
   muteBtn.addEventListener("click", () => {
     muted = !muted;
     store.set("aw-muted", muted ? "1" : "0");
-    setLevel(level); wake(); render(); open(true, 6000);
+    setLevel(level);
+    if (!muted && wantPlay) { unlock(); if (gain && !awake()) changed(); }
+    render(); open(true, 6000);
   });
   document.addEventListener("click", (e) => { if (!player.contains(e.target)) open(false); });
   addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });
@@ -269,32 +391,27 @@
       behind.forEach((n) => (n.inert = false));
       document.documentElement.classList.remove("gated");
       wanted = candidate = onScreen();
-      if (picked === "sound") { userPlay(); announce(); } else render();
+      if (picked === "sound") {
+        muted = false; store.set("aw-muted", "0");       // "with sound" means with sound
+        userPlay(); announce();
+      } else render();
     };
     gate.querySelector(".g-on").addEventListener("click", (e) => { e.stopPropagation(); close("sound"); });
     gate.querySelector(".g-off").addEventListener("click", (e) => { e.stopPropagation(); close("silent"); });
     gate.querySelector(".g-on").focus({ preventScroll: true });
-    return close;
   }
 
   wanted = candidate = onScreen();
-  const closeGate = choice ? null : showGate();
+  if (!choice) showGate();
   render();
   window.page.on(look);
-
-  /* skip songs that are not there; asks for headers only, downloads nothing */
-  Promise.all(location.protocol === "file:" ? [] : tracks.map((t, i) =>
-    fetch(t.url, { method: "HEAD" }).then((r) => { if (!r.ok) missing[i] = true; }).catch(() => {})
-  )).then(() => {
-    if (closeGate && document.getElementById("gate") && tracks.every((t, i) => missing[i])) closeGate("silent");
-    render();
-  });
 
   window.soundtrack = {
     state: () => ({
       choice, wantPlay, muted, atEnd, wanted: tracks[wanted].file, loaded: loaded === null ? null : tracks[loaded].file,
-      paused: audio.paused, time: audio.currentTime, level, gain: gain ? gain.gain.value : audio.volume, webAudio: !!gain
+      paused: audio.paused, time: audio.currentTime, level, gain: gain ? gain.gain.value : audio.volume, webAudio: !!gain,
+      context: ctx ? ctx.state : null, note, problem: problem[wanted] || null, pending: !!req
     }),
-    element: audio
+    get element() { return audio; }
   };
 })();
